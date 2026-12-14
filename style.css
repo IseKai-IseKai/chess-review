@@ -333,3 +333,19 @@ button.ln{cursor:pointer}button.ln:hover span{text-decoration:underline}
 .batchpill{position:fixed;right:20px;top:16px;z-index:50;display:flex;align-items:center;gap:10px;background:var(--surface2);border:1px solid var(--line);border-radius:999px;padding:8px 8px 8px 14px;font-size:13px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:rise .35s var(--ease) both}
 .batchpill button{border:0;background:var(--surface3);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700}
 @media(max-width:860px){.batchpill{right:auto;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));animation:fade .3s both}}
+
+/* ---------- your own line (variation) ---------- */
+.vhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.vhead .muted{flex:1}
+.vtag{font:800 12px/1 Manrope,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:999px;padding:6px 10px}
+.ghost.sm{padding:7px 12px;font-size:13px;background:var(--surface2)}
+.vline{display:flex;flex-wrap:wrap;gap:6px}
+.vchip{display:inline-flex;align-items:center;gap:6px;border:0;background:var(--surface2);border-radius:10px;padding:6px 10px;font-weight:600;font-size:14px;animation:rise .3s var(--ease) both}
+.vchip.on{background:var(--accent);color:#fff}.vchip.on .muted{color:rgba(255,255,255,.75)}
+.vchip .bd{width:16px;height:16px;font-size:8px}
+.coach .spin{width:20px;height:20px}
+.hint{margin:0;font-size:13px;color:var(--mute)}
+cg-board square.move-dest{background:radial-gradient(rgba(20,30,60,.35) 19%,transparent 20%)}
+cg-board square.oc.move-dest{background:radial-gradient(transparent 0%,transparent 79%,rgba(20,30,60,.35) 80%)}
+cg-board square.selected{background-color:rgba(59,108,255,.45)}
+cg-board piece{cursor:grab}

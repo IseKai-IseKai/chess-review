@@ -32,7 +32,7 @@ function saveAnalyses() {
 const myRecs = () => Object.values(analyses).filter((a) => a.user === prefs.user.toLowerCase() && a.site === prefs.site);
 
 /* ---------- state ---------- */
-const S = { games: [], game: null, an: null, ply: 0, orient: 'white', job: 0, busy: false, filter: 'all', tab: 'moves', loading: false, view: 'home', graphFor: null };
+const S = { vr: null, games: [], game: null, an: null, ply: 0, orient: 'white', job: 0, busy: false, filter: 'all', tab: 'moves', loading: false, view: 'home', graphFor: null };
 let engine = null;
 const getEngine = () => (engine ||= new Engine());
 
@@ -291,7 +291,9 @@ $('act-coach').addEventListener('click', () => { location.hash = '#coach'; });
 
 /* ---------- board ---------- */
 const cg = Chessground($('board'), {
-  viewOnly: true, coordinates: true, animation: { duration: 180 },
+  coordinates: true, animation: { duration: 180 },
+  movable: { free: false, color: undefined, showDests: true, events: { after: (o, d) => userMove(o, d) } },
+  draggable: { showGhost: true }, premovable: { enabled: false },
   drawable: { enabled: false, visible: true, brushes: {
     green: { key: 'g', color: '#22c58b', opacity: 0.9, lineWidth: 11 },
     blue: { key: 'b', color: '#3b6cff', opacity: 0.7, lineWidth: 9 },
@@ -303,7 +305,7 @@ function openGame(g) {
   if (!g) return;
   S.job++; S.busy = false; $('progress').hidden = true;
   S.game = g; S.orient = g.me === 'w' ? 'white' : 'black';
-  S.ply = 0; S.an = analyses[g.id] || null; S.graphFor = null;
+  S.ply = 0; S.vr = null; S.an = analyses[g.id] || null; S.graphFor = null;
   if (location.hash !== '#review') location.hash = '#review';
   else { cg.redrawAll(); render(); }
   if (!S.an) analyseGame(g);
@@ -326,6 +328,18 @@ function renderPlayers() {
 }
 
 /* ---------- analysis ---------- */
+async function evalPos(fen, depth) {
+  const c = new Chess(fen), stm = fen.split(' ')[1];
+  if (c.isCheckmate()) return { wp: stm === 'w' ? 0 : 100, end: 'mate' };
+  if (c.isStalemate() || c.isInsufficientMaterial()) return { wp: 50, cp: 0, end: 'draw' };
+  return toWhite(await getEngine().analyse(fen, depth), stm);
+}
+function classify(fen, uci, color, before, after) {
+  const loss = Math.max(0, moverWp(before, color) - moverWp(after, color));
+  const legal = new Chess(fen).moves().length;
+  const cls = legal === 1 ? 'forced' : uci === before.best ? 'best' : loss < 2 ? 'excellent' : loss < 5 ? 'good' : loss < 10 ? 'inaccuracy' : loss < 20 ? 'mistake' : 'blunder';
+  return { cls, loss };
+}
 async function analyseGame(g, opts = {}) {
   const job = opts.silent ? null : ++S.job;
   if (!opts.silent) S.busy = true;
@@ -338,10 +352,7 @@ async function analyseGame(g, opts = {}) {
   for (let i = 0; i < fens.length; i++) {
     if (!opts.silent && job !== S.job) return null;
     if (opts.silent && opts.cancelled()) return null;
-    const c = new Chess(fens[i]), stm = fens[i].split(' ')[1];
-    if (c.isCheckmate()) ev[i] = { wp: stm === 'w' ? 0 : 100, end: 'mate' };
-    else if (c.isStalemate() || c.isInsufficientMaterial()) ev[i] = { wp: 50, cp: 0, end: 'draw' };
-    else ev[i] = toWhite(await eng.analyse(fens[i], depth), stm);
+    ev[i] = await evalPos(fens[i], depth);
     const pct = Math.round(((i + 1) / fens.length) * 100);
     if (!opts.silent) { $('progress-fill').style.width = pct + '%'; $('progress-text').textContent = `Stockfish is reviewing · move ${Math.ceil((i + 1) / 2)} of ${Math.ceil(g.moves.length / 2)}`; }
     else opts.onStep?.(pct);
@@ -360,10 +371,8 @@ function buildAnalysis(g, fens, ev, depth) {
   const prevBy = { w: [], b: [] };
   const moves = g.moves.map((m, i) => {
     const before = ev[i], after = ev[i + 1];
-    const loss = Math.max(0, moverWp(before, m.color) - moverWp(after, m.color));
     const uci = m.from + m.to + m.promo;
-    const legal = new Chess(fens[i]).moves().length;
-    const cls = legal === 1 ? 'forced' : uci === before.best ? 'best' : loss < 2 ? 'excellent' : loss < 5 ? 'good' : loss < 10 ? 'inaccuracy' : loss < 20 ? 'mistake' : 'blunder';
+    const { cls, loss } = classify(fens[i], uci, m.color, before, after);
     let x = { why: [], better: null, tags: [] };
     try { x = analyseMove({ fen: fens[i], prevFen: i ? fens[i - 1] : null, uci, color: m.color, ply: i, cls, before, after, prev: prevBy[m.color], you: m.color === g.me }); } catch (err) { console.warn('explain failed', i, err); }
     prevBy[m.color].push(m);
@@ -402,7 +411,7 @@ function render() {
   const g = S.game;
   renderPlayers();
   if (!g) {
-    cg.set({ fen: 'start', orientation: S.orient, lastMove: undefined, check: false, drawable: { autoShapes: [] } });
+    cg.set({ fen: 'start', orientation: S.orient, lastMove: undefined, check: false, movable: { color: undefined, dests: new Map() }, drawable: { autoShapes: [] } });
     $('badge').hidden = true; renderEval(); renderSummary(); renderVerdict(); renderMoves(); renderMoments(); drawGraph(); return;
   }
   const opp = g.me === 'w' ? g.black : g.white;
@@ -410,6 +419,7 @@ function render() {
   $('rv-title').textContent = `vs ${opp.name}`;
   const res = $('rv-res'); res.className = 'pill-res ' + g.outcome; res.textContent = { win: 'Won', loss: 'Lost', draw: 'Draw' }[g.outcome];
   S.ply = Math.max(0, Math.min(g.moves.length, S.ply));
+  if (S.vr) { renderVar(); return; }
   const fen = S.ply ? g.moves[S.ply - 1].after : g.moves[0].before;
   const last = S.ply ? g.moves[S.ply - 1] : null;
   const shapes = [];
@@ -419,10 +429,89 @@ function render() {
     const nx = S.an.ev[S.ply];
     if (['mistake', 'blunder'].includes(a.cls) && nx?.best) shapes.push({ orig: nx.best.slice(0, 2), dest: nx.best.slice(2, 4), brush: 'red' });
   }
-  const c = new Chess(fen);
-  cg.set({ fen, orientation: S.orient, lastMove: last ? [last.from, last.to] : undefined, check: c.inCheck() ? (fen.split(' ')[1] === 'w' ? 'white' : 'black') : false, drawable: { autoShapes: shapes } });
+  setBoard(fen, last, shapes);
   placeBadge(last && S.an ? S.an.moves[S.ply - 1].cls : null, last?.to);
   renderEval(); renderSummary(); renderVerdict(); renderMoves(); renderMoments(); drawGraph();
+}
+/* ---------- try your own moves (variations) ---------- */
+const COLOR_NAME = { w: 'white', b: 'black' };
+function setBoard(fen, last, shapes) {
+  const c = new Chess(fen), turn = fen.split(' ')[1];
+  const dests = new Map();
+  for (const m of c.moves({ verbose: true })) { if (!dests.has(m.from)) dests.set(m.from, []); dests.get(m.from).push(m.to); }
+  cg.set({ fen, orientation: S.orient, turnColor: COLOR_NAME[turn], lastMove: last ? [last.from, last.to] : undefined,
+    check: c.inCheck() ? COLOR_NAME[turn] : false, movable: { color: COLOR_NAME[turn], dests }, drawable: { autoShapes: shapes } });
+}
+const gameFen = () => (S.ply ? S.game.moves[S.ply - 1].after : S.game.moves[0].before);
+const varFen = () => (S.vr.i ? S.vr.line[S.vr.i - 1].after : S.vr.baseFen);
+function userMove(orig, dest, promo = 'q') {
+  const g = S.game; if (!g) return;
+  const fen = S.vr ? varFen() : gameFen();
+  const c = new Chess(fen);
+  let m; try { m = c.move({ from: orig, to: dest, promotion: promo }); } catch { render(); return; }
+  if (!S.vr) {
+    const next = g.moves[S.ply];
+    if (next && next.from === orig && next.to === dest && (next.promo || 'q') === (m.promotion || 'q')) { go(S.ply + 1); return; } // that's the game move
+    S.vr = { base: S.ply, baseFen: fen, line: [], i: 0, ev: [], info: [], tok: 0 };
+  }
+  const vr = S.vr;
+  vr.line = vr.line.slice(0, vr.i); vr.ev = vr.ev.slice(0, vr.i + 1); vr.info = vr.info.slice(0, vr.i + 1);
+  vr.line.push({ san: m.san, from: m.from, to: m.to, promo: m.promotion || '', before: m.before, after: m.after, color: m.color, cap: !!m.captured });
+  vr.i++;
+  sound(m.captured ? 'cap' : 'move');
+  render(); evalVariation();
+}
+async function evalVariation() {
+  const vr = S.vr; if (!vr) return;
+  const tok = ++vr.tok, depth = Math.max(12, +prefs.depth || 13);
+  for (let k = 0; k <= vr.i; k++) {
+    if (S.vr !== vr || vr.tok !== tok) return;
+    const fen = k ? vr.line[k - 1].after : vr.baseFen;
+    if (!vr.ev[k]) { const e = await evalPos(fen, depth); if (S.vr !== vr) return; if (!vr.ev[k]) vr.ev[k] = e; }
+    if (k && !vr.info[k] && vr.ev[k - 1]) {
+      const m = vr.line[k - 1], prevFen = k > 1 ? vr.line[k - 2].before : (vr.base ? S.game.moves[vr.base - 1].before : null);
+      const uci = m.from + m.to + m.promo;
+      const { cls } = classify(m.before, uci, m.color, vr.ev[k - 1], vr.ev[k]);
+      let x = { why: [], better: null };
+      try { x = analyseMove({ fen: m.before, prevFen, uci, color: m.color, ply: vr.base + k - 1, cls, before: vr.ev[k - 1], after: vr.ev[k], prev: [], you: m.color === S.game.me }); } catch (err) { console.warn(err); }
+      vr.info[k] = { cls, why: x.why, better: x.better };
+    }
+    if (S.vr === vr && S.view === 'review') renderVarLive();
+  }
+}
+function varShapes() {
+  const vr = S.vr, e = vr.ev[vr.i], sh = [];
+  if (e?.best && e.best.length >= 4) sh.push({ orig: e.best.slice(0, 2), dest: e.best.slice(2, 4), brush: 'blue' });
+  return sh;
+}
+function renderVar() {
+  const vr = S.vr;
+  const last = vr.i ? vr.line[vr.i - 1] : (vr.base ? S.game.moves[vr.base - 1] : null);
+  setBoard(varFen(), last, varShapes());
+  renderVarLive(); renderSummary(); renderMoves(); renderMoments(); drawGraph();
+}
+function renderVarLive() {
+  const vr = S.vr; if (!vr) return;
+  cg.setAutoShapes(varShapes());
+  const info = vr.i ? vr.info[vr.i] : null;
+  if (vr.i) placeBadge(info?.cls || null, vr.line[vr.i - 1].to); else placeBadge(null);
+  renderEval(); renderVerdict();
+}
+function exitVar() { if (!S.vr) return; S.vr = null; lastBadge = ''; render(); }
+function varStep(d) {
+  const vr = S.vr;
+  const n = vr.i + d;
+  if (n < 0) { exitVar(); return; }
+  if (n > vr.line.length) return;
+  vr.i = n; render(); evalVariation();
+  if (d === 1) sound(vr.line[n - 1].cap ? 'cap' : 'move');
+}
+async function engineMove() {
+  const vr = S.vr; if (!vr) return;
+  const e = vr.ev[vr.i];
+  if (!e) { toast('Stockfish is still thinking…'); return; }
+  if (!e.best || e.best.length < 4) { toast('No moves left in this position.'); return; }
+  userMove(e.best.slice(0, 2), e.best.slice(2, 4), e.best[4] || 'q');
 }
 let lastBadge = '';
 function placeBadge(cls, sq) {
@@ -432,11 +521,11 @@ function placeBadge(cls, sq) {
   const col = S.orient === 'white' ? f : 7 - f, row = S.orient === 'white' ? 7 - r : r;
   b.className = 'bd bd-' + cls; b.innerHTML = GLYPH[cls]; b.hidden = false;
   b.style.left = ((col + 1) * 12.5) + '%'; b.style.top = (row * 12.5) + '%';
-  const key = S.game.id + S.ply;
+  const key = S.game.id + S.ply + (S.vr ? ':' + S.vr.line.slice(0, S.vr.i).map((m) => m.san).join(' ') : '');
   if (key !== lastBadge) { void b.offsetWidth; b.classList.add('pop'); lastBadge = key; }
 }
 function renderEval() {
-  const e = S.an?.ev[S.ply], wp = e ? e.wp : 50;
+  const e = S.vr ? S.vr.ev[S.vr.i] : S.an?.ev[S.ply], wp = e ? e.wp : 50;
   const fill = $('eval-fill'), num = $('eval-num');
   fill.style.height = wp + '%';
   fill.style.top = S.orient === 'black' ? '0' : ''; fill.style.bottom = S.orient === 'black' ? 'auto' : '';
@@ -448,7 +537,7 @@ function renderEval() {
 let summaryFor = null;
 function renderSummary() {
   const g = S.game, an = S.an, sm = $('summary'), bk = $('breakdown');
-  if (!g || !an || S.ply) { sm.hidden = true; bk.hidden = !(g && an); if (g && an) renderBreakdown(); return; }
+  if (!g || !an || S.ply || S.vr) { sm.hidden = true; bk.hidden = !(g && an); if (g && an) renderBreakdown(); return; }
   const opp = g.me === 'w' ? g.black : g.white, oc = g.me === 'w' ? 'b' : 'w';
   const sum = gameSummary(an, (i) => g.moves[i].san);
   const fresh = summaryFor !== g.id; summaryFor = g.id;
@@ -472,7 +561,8 @@ function renderBreakdown() {
 }
 function renderVerdict() {
   const g = S.game, an = S.an, el = $('coach');
-  el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap');
+  if (!S.vr) { el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); }
+  if (g && S.vr) { el.innerHTML = varCard(); return; }
   if (!g) { el.innerHTML = '<div class="hd"><h3>Pick a game</h3></div><p class="why muted">Open a game from Home or Games and Stockfish will grade every move.</p>'; return; }
   if (!an) { el.innerHTML = `<div class="hd"><h3>Reviewing…</h3></div><p class="why muted">You can step through the moves while Stockfish works.</p>`; return; }
   if (!S.ply) {
@@ -488,8 +578,41 @@ function renderVerdict() {
   const why = (a.why || []).map((t) => `<p class="why">${esc(t)}</p>`).join('');
   const better = a.better ? `<div class="better"><i>${STAR}</i><span>${esc(a.better)}</span></div>` : '';
   el.innerHTML = `<div class="hd">${badge(a.cls)}<h3>${moveNo(i)} ${esc(m.san)} <em>${PHRASE[a.cls]}</em></h3><span class="who">${m.color === g.me ? 'You' : 'Opponent'}</span></div>
-    ${why}${better}<div class="facts"><span>Eval ${esc(evalLabel(before))} → ${esc(evalLabel(after))}</span><span>${cap(a.phase)}</span>${a.clk != null ? `<span>${Math.round(a.clk * 100)}% clock left</span>` : ''}</div>`;
+    ${why}${better}<p class="hint">Tip: drag a piece to try a different move from here.</p><div class="facts"><span>Eval ${esc(evalLabel(before))} → ${esc(evalLabel(after))}</span><span>${cap(a.phase)}</span>${a.clk != null ? `<span>${Math.round(a.clk * 100)}% clock left</span>` : ''}</div>`;
 }
+function varCard() {
+  const g = S.game, vr = S.vr;
+  const startNo = (k) => vr.base + k; // ply index of variation move k (0-based)
+  let chips = '';
+  vr.line.forEach((m, k) => {
+    const pi = startNo(k);
+    const num = m.color === 'w' || k === 0 ? `<span class="muted">${moveNo(pi)}</span> ` : '';
+    const inf = vr.info[k + 1];
+    chips += `<button type="button" class="vchip${k + 1 === vr.i ? ' on' : ''}" data-vi="${k + 1}">${num}${esc(m.san)}${inf && ['best', 'inaccuracy', 'mistake', 'blunder'].includes(inf.cls) ? badge(inf.cls) : ''}</button>`;
+  });
+  const e = vr.ev[vr.i], fen = varFen();
+  const bestSan = e?.best && e.best.length >= 4 ? (() => { try { return new Chess(fen).move({ from: e.best.slice(0, 2), to: e.best.slice(2, 4), promotion: e.best[4] || 'q' }).san; } catch { return ''; } })() : '';
+  let body;
+  if (!vr.i) body = '<p class="why muted">You’re back at the start of your line. Drag a piece to try something else.</p>';
+  else {
+    const inf = vr.info[vr.i], m = vr.line[vr.i - 1];
+    body = inf
+      ? `<div class="hd">${badge(inf.cls)}<h3>${moveNo(startNo(vr.i - 1))} ${esc(m.san)} <em>${PHRASE[inf.cls]}</em></h3></div>${inf.why.map((t) => `<p class="why">${esc(t)}</p>`).join('')}${inf.better ? `<div class="better"><i>${STAR}</i><span>${esc(inf.better)}</span></div>` : ''}`
+      : `<div class="hd"><span class="spin"></span><h3>${moveNo(startNo(vr.i - 1))} ${esc(m.san)} <em>Stockfish is checking…</em></h3></div>`;
+  }
+  const wasNo = vr.base < g.moves.length ? `In the game: ${moveNo(vr.base)} ${esc(g.moves[vr.base].san)}` : 'The game ended here';
+  return `<div class="vhead"><span class="vtag">Your line</span><span class="muted small">${wasNo}</span><button type="button" class="ghost sm" data-vact="exit">Back to game</button></div>
+    <div class="vline">${chips || '<span class="muted small">No moves yet</span>'}</div>
+    ${body}
+    <div class="facts"><span>Eval ${e ? esc(evalLabel(e)) : '…'}</span>${bestSan ? `<span>Engine’s pick: ${esc(bestSan)}</span>` : ''}<button type="button" class="acc" data-vact="engine">Play engine’s move</button></div>`;
+}
+$('coach').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-vi]');
+  if (c && S.vr) { S.vr.i = +c.dataset.vi; render(); evalVariation(); return; }
+  const a = e.target.closest('[data-vact]');
+  if (a?.dataset.vact === 'exit') exitVar();
+  if (a?.dataset.vact === 'engine') engineMove();
+});
 function renderMoves() {
   const g = S.game, el = $('moves');
   if (!g) { el.innerHTML = '<p class="empty" style="grid-column:1/-1">No game open.</p>'; return; }
@@ -499,7 +622,7 @@ function renderMoves() {
     else if (i === 0) h += '<span class="n">1</span><span></span>';
     const a = S.an?.moves[i];
     const b = a && ['best', 'inaccuracy', 'mistake', 'blunder'].includes(a.cls) && (a.cls !== 'best' || m.color === g.me) ? badge(a.cls) : '';
-    h += `<button type="button" data-p="${i + 1}" class="${S.ply === i + 1 ? 'on' : ''}">${esc(m.san)}${b}</button>`;
+    h += `<button type="button" data-p="${i + 1}" class="${S.ply === i + 1 && !S.vr ? 'on' : ''}">${esc(m.san)}${b}</button>`;
   });
   el.innerHTML = h;
   const on = el.querySelector('.on');
@@ -552,7 +675,8 @@ new ResizeObserver(() => drawGraph()).observe(graph);
 function go(p) {
   if (!S.game) return;
   const n = S.game.moves.length, to = Math.max(0, Math.min(n, p));
-  if (to === S.ply) return;
+  const hadVar = !!S.vr; S.vr = null;
+  if (to === S.ply) { if (hadVar) { lastBadge = ''; render(); } return; }
   const stepped = to === S.ply + 1;
   S.ply = to; render();
   if (stepped) {
@@ -562,26 +686,31 @@ function go(p) {
     if (bad) buzz(a.cls === 'blunder' ? [25, 60, 25] : 20);
   }
 }
-$('nav-start').onclick = () => go(0);
-$('nav-prev').onclick = () => go(S.ply - 1);
-$('nav-next').onclick = () => go(S.ply + 1);
-$('nav-end').onclick = () => go(S.game?.moves.length ?? 0);
+const step = (d) => (S.vr ? varStep(d) : go(S.ply + d));
+$('nav-start').onclick = () => (S.vr ? exitVar() : go(0));
+$('nav-prev').onclick = () => step(-1);
+$('nav-next').onclick = () => step(1);
+$('nav-end').onclick = () => (S.vr ? varStep(S.vr.line.length - S.vr.i) : go(S.game?.moves.length ?? 0));
 $('nav-flip').onclick = () => { S.orient = S.orient === 'white' ? 'black' : 'white'; lastBadge = ''; render(); };
 document.addEventListener('keydown', (e) => {
   if (S.view !== 'review' || e.target.matches('input,select,textarea')) return;
-  if (e.key === 'ArrowLeft') { go(S.ply - 1); e.preventDefault(); }
-  else if (e.key === 'ArrowRight') { go(S.ply + 1); e.preventDefault(); }
+  if (e.key === 'ArrowLeft') { step(-1); e.preventDefault(); }
+  else if (e.key === 'ArrowRight') { step(1); e.preventDefault(); }
+  else if (e.key === 'Escape' && S.vr) exitVar();
   else if (e.key === 'Home') go(0);
   else if (e.key === 'End') go(S.game?.moves.length ?? 0);
   else if (e.key === 'f') $('nav-flip').click();
 });
 // swipe on the board to step through moves
 let tx = null;
-$('board').addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; }, { passive: true });
+$('board').addEventListener('touchstart', (e) => {
+  const t = e.touches[0], k = cg.getKeyAtDomPos([t.clientX, t.clientY]);
+  tx = k && cg.state.pieces.get(k) ? null : t.clientX;
+}, { passive: true });
 $('board').addEventListener('touchend', (e) => {
   if (tx == null) return;
   const dx = e.changedTouches[0].clientX - tx; tx = null;
-  if (Math.abs(dx) > 40) go(S.ply + (dx < 0 ? 1 : -1));
+  if (Math.abs(dx) > 40) step(dx < 0 ? 1 : -1);
 });
 
 /* ---------- batch review ---------- */

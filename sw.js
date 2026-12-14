@@ -1,5 +1,5 @@
 // App shell cache: the app opens offline; game data always comes from the network.
-const CACHE = 'chess-review-v2';
+const CACHE = 'chess-review-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'engine.js', 'explain.js', 'report.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'vendor/chess.js', 'vendor/chessground.min.js', 'vendor/chessground.base.css',
   'vendor/chessground.brown.css', 'vendor/chessground.cburnett.css', 'vendor/stockfish-18-lite-single.js', 'vendor/stockfish-18-lite-single.wasm'];
