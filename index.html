@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chess review</title>
+<meta name="claude:search" content="A chess coach app: link a Chess.com or Lichess account once and Stockfish reviews your games, grades every move, explains why it was good or bad, and builds a coach report of your strengths, weaknesses and habits. A sleek dark mobile-style app with animated cards, move badges on the board, eval graph and installable home-screen app.">
+<meta name="theme-color" content="#08090b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="vendor/chessground.base.css">
+<link rel="stylesheet" href="vendor/chessground.brown.css">
+<link rel="stylesheet" href="vendor/chessground.cburnett.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-board" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M3.5 12h17M12 3.5v17M7.75 3.5v17M16.25 3.5v17M3.5 7.75h17M3.5 16.25h17" stroke-width="0"/><path d="M3.5 3.5h8.5v8.5H3.5zM12 12h8.5v8.5H12z" fill="currentColor" stroke="none" opacity=".35"/></symbol>
+  <symbol id="i-coach" viewBox="0 0 24 24"><path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.8-.7z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+</svg>
+
+<!-- one-time account setup -->
+<section id="onboard" class="onboard" hidden>
+  <div class="mesh" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="ob-card">
+    <img class="ob-logo" src="icons/icon-192.png" alt="">
+    <h1>Your chess,<br>reviewed.</h1>
+    <p>Link your account once. Every game gets graded, explained and turned into a plan to get better.</p>
+    <form id="ob-form" autocomplete="off">
+      <div class="seg" role="radiogroup" aria-label="Site">
+        <label><input type="radio" name="ob-site" id="ob-chesscom" value="chesscom" checked><span>Chess.com</span></label>
+        <label><input type="radio" name="ob-site" id="ob-lichess" value="lichess"><span>Lichess</span></label>
+      </div>
+      <input id="ob-user" class="field" placeholder="Your username" aria-label="Username" spellcheck="false" autocapitalize="off">
+      <button id="ob-go" class="cta" type="submit"><span>Continue</span></button>
+      <p id="ob-err" class="err" role="alert"></p>
+    </form>
+  </div>
+</section>
+
+<div id="shell" class="shell" hidden>
+  <nav class="tabbar" id="tabbar" aria-label="Sections">
+    <img class="tb-logo" src="icons/icon-192.png" alt="">
+    <a href="#home" data-v="home"><svg><use href="#i-home"/></svg><span>Home</span></a>
+    <a href="#games" data-v="games"><svg><use href="#i-list"/></svg><span>Games</span></a>
+    <a href="#review" data-v="review"><svg><use href="#i-board"/></svg><span>Review</span></a>
+    <a href="#coach" data-v="coach"><svg><use href="#i-coach"/></svg><span>Coach</span></a>
+    <i class="tb-ind" id="tb-ind"></i>
+  </nav>
+
+  <main class="views">
+    <!-- HOME -->
+    <section id="v-home" class="view" data-view="home">
+      <header class="vh">
+        <button class="me" id="me-btn" type="button" aria-label="Account and settings"></button>
+        <div class="vh-t"><p class="muted small" id="greet">Welcome back</p><h1 id="me-name">…</h1></div>
+        <button class="icon-btn" id="refresh" type="button" aria-label="Refresh games"><svg><use href="#i-refresh"/></svg></button>
+      </header>
+      <div class="hero card-grad" id="hero">
+        <div class="hero-l">
+          <p class="eyebrow-l">Average accuracy</p>
+          <div class="big" id="hero-acc">–</div>
+          <p class="hero-sub" id="hero-sub">Review a few games to see your numbers.</p>
+        </div>
+        <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="trk" cx="60" cy="60" r="50"/><circle class="val" id="hero-ring" cx="60" cy="60" r="50"/></svg>
+        <div class="ratings" id="ratings"></div>
+      </div>
+      <div class="actions">
+        <button type="button" class="act" id="act-batch"><span class="ic"><svg><use href="#i-bolt"/></svg></span><span>Review 10</span></button>
+        <button type="button" class="act" id="act-last"><span class="ic"><svg><use href="#i-play"/></svg></span><span>Last game</span></button>
+        <button type="button" class="act" id="act-coach"><span class="ic"><svg><use href="#i-coach"/></svg></span><span>Coach</span></button>
+        <button type="button" class="act" id="act-settings"><span class="ic"><svg><use href="#i-gear"/></svg></span><span>Settings</span></button>
+      </div>
+      <div class="card coach-peek" id="coach-peek"></div>
+      <div class="card">
+        <div class="card-h"><h2>Recent games</h2><a href="#games" class="link">See all</a></div>
+        <div id="recent" class="glist"></div>
+      </div>
+    </section>
+
+    <!-- GAMES -->
+    <section id="v-games" class="view" data-view="games">
+      <header class="vh"><div class="vh-t"><h1>Games</h1><p class="muted small" id="games-status"></p></div>
+        <button class="icon-btn" id="refresh2" type="button" aria-label="Refresh games"><svg><use href="#i-refresh"/></svg></button></header>
+      <div class="chips" id="filters" role="tablist" aria-label="Filter games">
+        <button type="button" role="tab" data-f="all" aria-selected="true">All</button>
+        <button type="button" role="tab" data-f="win" aria-selected="false">Wins</button>
+        <button type="button" role="tab" data-f="loss" aria-selected="false">Losses</button>
+        <button type="button" role="tab" data-f="draw" aria-selected="false">Draws</button>
+        <button type="button" role="tab" data-f="todo" aria-selected="false">Not reviewed</button>
+      </div>
+      <div class="card"><div id="game-list" class="glist"></div></div>
+    </section>
+
+    <!-- REVIEW -->
+    <section id="v-review" class="view" data-view="review">
+      <header class="vh rv-h">
+        <a class="icon-btn" href="#games" aria-label="Back to games"><svg><use href="#i-back"/></svg></a>
+        <div class="vh-t"><p class="muted small" id="rv-kick">Game review</p><h1 id="rv-title">Pick a game</h1></div>
+        <span class="pill-res" id="rv-res"></span>
+      </header>
+      <div class="rv">
+        <div class="rv-board">
+          <div id="p-top" class="player"></div>
+          <div class="board-row">
+            <div class="evalbar" aria-hidden="true"><div id="eval-fill"></div><span id="eval-num"></span></div>
+            <div class="board-wrap"><div id="board"></div><div id="badge" class="bd" hidden></div></div>
+          </div>
+          <div id="p-bottom" class="player"></div>
+          <div class="nav" id="nav">
+            <button type="button" id="nav-start" aria-label="First move"><svg viewBox="0 0 24 24"><path d="M6 6v12M18 6l-8 6 8 6"/></svg></button>
+            <button type="button" id="nav-prev" aria-label="Previous move"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+            <button type="button" id="nav-next" class="main" aria-label="Next move"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+            <button type="button" id="nav-end" aria-label="Last move"><svg viewBox="0 0 24 24"><path d="M18 6v12M6 6l8 6-8 6"/></svg></button>
+            <button type="button" id="nav-flip" aria-label="Flip board"><svg viewBox="0 0 24 24"><path d="M7 4v14m0 0-3-3m3 3 3-3M17 20V6m0 0-3 3m3-3 3 3"/></svg></button>
+          </div>
+          <div class="card graph-card"><svg id="graph" role="img" aria-label="Advantage over the game"></svg></div>
+        </div>
+        <div class="rv-side">
+          <div id="progress" class="card progress" hidden><div class="pr-top"><span class="spin"></span><span id="progress-text">Reviewing…</span></div><div class="track"><div id="progress-fill"></div></div></div>
+          <div id="coach" class="card coach"></div>
+          <div id="summary" class="card summary" hidden></div>
+          <div id="breakdown" class="card breakdown" hidden></div>
+          <div class="card tabs-card">
+            <div class="seg tabs" role="tablist" aria-label="Review view">
+              <label><input type="radio" name="tab" id="tab-moves" value="moves" checked><span>Moves</span></label>
+              <label><input type="radio" name="tab" id="tab-moments" value="moments"><span>Key moments</span></label>
+            </div>
+            <div id="moves" class="moves"></div>
+            <div id="moments" class="moments" hidden></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- COACH -->
+    <section id="v-coach" class="view" data-view="coach">
+      <header class="vh"><div class="vh-t"><p class="muted small" id="coach-kick">Coach report</p><h1>Your game, analysed</h1></div></header>
+      <div id="coach-body"></div>
+    </section>
+  </main>
+</div>
+
+<!-- settings sheet -->
+<div id="sheet-bg" class="sheet-bg" hidden></div>
+<section id="sheet" class="sheet" aria-label="Settings" hidden>
+  <i class="grab" aria-hidden="true"></i>
+  <div id="sheet-acct" class="acct"></div>
+  <div class="set">
+    <div class="row"><span>Engine depth<small>Deeper is more precise but slower</small></span>
+      <div class="seg sm" role="radiogroup" aria-label="Engine depth">
+        <label><input type="radio" name="depth" value="10"><span>Fast</span></label>
+        <label><input type="radio" name="depth" value="13" checked><span>Normal</span></label>
+        <label><input type="radio" name="depth" value="16"><span>Deep</span></label>
+      </div></div>
+    <label class="row"><span>Move sounds</span><input type="checkbox" class="sw" id="set-sound"></label>
+    <label class="row"><span>Vibration<small>On Android</small></span><input type="checkbox" class="sw" id="set-haptic"></label>
+    <div class="row"><span>Saved reviews<small id="saved-n"></small></span><button type="button" class="ghost danger" id="clear-reviews">Clear</button></div>
+  </div>
+  <button type="button" class="ghost wide" id="switch-acct">Switch account</button>
+  <p class="muted small fine">Stockfish 18 lite (GPLv3) runs on your device. Games come from the public Chess.com and Lichess APIs; your username and reviews stay on this device.</p>
+</section>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<div id="batchpill" class="batchpill" hidden><span class="spin"></span><span id="batch-text"></span><button type="button" id="batch-stop">Stop</button></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
